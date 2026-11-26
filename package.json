@@ -1,0 +1,55 @@
+{
+  "name": "lyrics-without-credits",
+  "version": "0.1.0",
+  "description": "Apple Music–style lyrics with all credits removed.",
+  "license": "CC0-1.0",
+  "author": "Dreamisle-Dev",
+  "type": "module",
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./rules": {
+      "types": "./types/index.d.ts",
+      "import": "./src/rules.js"
+    },
+    "./rules/*": "./rules/*.json"
+  },
+  "types": "./types/index.d.ts",
+  "files": [
+    "src",
+    "rules",
+    "types",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "validate:rules": "node --test test/rules-integrity.test.js"
+  },
+  "keywords": [
+    "lyrics",
+    "lrc",
+    "credits",
+    "metadata",
+    "filter",
+    "cleaner",
+    "music-player",
+    "chinese",
+    "cjk",
+    "dreamisle"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dreameisle-Dev/lyrics-without-credits.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Dreameisle-Dev/lyrics-without-credits/issues"
+  },
+  "homepage": "https://github.com/Dreameisle-Dev/lyrics-without-credits#readme"
+}

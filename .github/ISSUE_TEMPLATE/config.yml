@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Dreamisle（音梦屿）主仓库
+    url: https://github.com/Dreameisle-Dev/Dreamisle-electron
+    about: 播放器本体的问题或功能建议请前往 Dreamisle 主仓库提交

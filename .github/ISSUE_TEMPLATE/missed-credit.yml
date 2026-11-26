@@ -1,0 +1,49 @@
+name: 漏剔除反馈 / Missed Credit
+description: 提交一条本应被剔除（制作人、版权、赞助、平台声明等）但当前未被识别的歌词行
+title: "[Missed] "
+labels: ["missed-credit", "rules"]
+assignees: ["HuanMeng-official"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！只需把没有被正确剔除的**原歌词行**贴在下面，不需要会写代码。
+        请尽量保留原文的标点、括号、空格与简繁体，不要手动改写。
+
+  - type: textarea
+    id: lines
+    attributes:
+      label: 未被剔除的原始歌词行（每行一条）
+      description: 可直接从 .lrc 文件或歌词界面复制（带或不带时间戳都可以）。
+      placeholder: |
+        例如：
+        [00:01.20]弦乐监制助理：张三
+        [00:02.00]本歌曲由某某企划特别呈现
+    validations:
+      required: true
+
+  - type: input
+    id: song
+    attributes:
+      label: 歌曲名与歌手（可选）
+      placeholder: 例如：歌名 - 歌手
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: 歌词来源（可选）
+      options:
+        - QQ音乐
+        - 网易云音乐
+        - 酷狗音乐
+        - 酷我音乐
+        - Apple Music / Spotify / Musixmatch
+        - 音频内嵌歌词 / 第三方下载站
+        - 其他
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充说明或前后相邻行（可选）
+      description: 如果是折行/多行声明，附带前后 1-2 行会更有帮助。

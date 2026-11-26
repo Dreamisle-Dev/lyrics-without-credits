@@ -1,0 +1,36 @@
+name: 误剔除反馈 / False Positive
+description: 提交一条正常歌词或分段提示被错误剔除的情况
+title: "[False Positive] "
+labels: ["false-positive", "rules"]
+assignees: ["HuanMeng-official"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！防误杀是本规则库的第一原则。请贴出被错误删掉的**原始歌词行**，我们会尽快修复并加入回归测试。
+
+  - type: textarea
+    id: lines
+    attributes:
+      label: 被误删的原始歌词行
+      description: 请保留原本的标点、括号、空格与简繁体。
+      placeholder: |
+        例如：
+        [00:45.10]作曲家笔下的悲伤
+    validations:
+      required: true
+
+  - type: input
+    id: song
+    attributes:
+      label: 歌曲名与歌手
+      placeholder: 例如：歌名 - 歌手
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 前后相邻 2-3 行歌词（可选）
+      description: 如果是在开头前 5 行被误判为歌名/歌手头，或被多行续行逻辑误删，上下文非常关键。
