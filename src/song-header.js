@@ -1,14 +1,28 @@
+/**
+ * 歌词开头「歌名 - 歌手 / 专辑」头部行剔除模块。
+ *
+ * 设计约束：
+ * 1. 只检查开头前 `scanLines` 行（默认 5 行），后续正文永不触碰。
+ * 2. 仅当整行归一化后由歌名/歌手/专辑组合而成（或满足严格的单独行条件）时才剔除，
+ *    避免误删正文中恰好包含歌名或歌手名的歌词句。
+ * 3. 比较前剥离成对括号内容与标点空白，以兼容带英文别名、合作歌手乱序或推广语的常见头部写法。
+ */
+
 const DEFAULT_HEADER_SCAN_LINES = 5;
 
-// 去掉空格、常见分隔符和标点后再比较，避免「保留 - 郭顶」「郭顶《保留》」这类
-// 排版差异导致漏判。只用于头部比对，不用于展示。
+/**
+ * 归一化文本用于头部等价比对（转小写并移除空白与常见分隔标点）。
+ * 仅用于内部匹配，不影响输出展示。
+ */
 function compactInfo(text) {
   if (typeof text !== 'string') return '';
   return text.toLowerCase().replace(/[\s\-–—/|·:：,，.。!！?？'‘’"“”()（）《》【】\[\]&+、]/g, '');
 }
 
-// 去掉所有成对括号里的内容（支持嵌套），用来处理带英文名/专辑宣传语的头部：
-// 「破茧 - 张韶涵 (Angela Zhang)」「命运火焰 (《永劫无间》推广曲) - 詹雯婷」
+/**
+ * 移除文本中所有成对括号（支持嵌套）内的附加说明，
+ * 如 `破茧 - 张韶涵 (Angela Zhang)`、`命运火焰 (《永劫无间》推广曲) - 詹雯婷`。
+ */
 function removeBracketedInfo(text) {
   let depth = 0;
   let out = '';
@@ -26,6 +40,10 @@ function removeBracketedInfo(text) {
   return out;
 }
 
+/**
+ * 按常见多歌手分隔符拆分歌手列表并归一化。
+ * `splitDash` 为 true 时额外按连字符切分（用于兼容 `蔡明希-不才/三体宇宙` 这类合并署名）。
+ */
 function splitArtistList(raw, splitDash = false) {
   if (typeof raw !== 'string') return [];
   const cleaned = removeBracketedInfo(raw);
@@ -33,11 +51,20 @@ function splitArtistList(raw, splitDash = false) {
   return cleaned.split(sep).map(compactInfo).filter(Boolean);
 }
 
+/** 生成与歌手顺序无关的签名，用于匹配顺序不同的多人合作署名。 */
 function splitArtistSignature(raw) {
   const parts = splitArtistList(raw).sort();
   return parts.join('\u0000');
 }
 
+/**
+ * 判断一行文本是否为「歌名 + 歌手」组合头部，兼容以下变体：
+ * - 完整拼接：`歌名 - 歌手`、`歌手 - 歌名`、`郭顶《保留》`
+ * - 多歌手顺序不同：`镜予歌/陈亦洺/尚辰` vs `陈亦洺、尚辰、镜予歌 - 千秋迭梦`
+ * - 多歌手部分署名：`Alan Walker/Iselin Solheim` vs `Alan Walker - Faded`
+ * - 艺名与本名并列：`不才、三体宇宙` vs `夜航星 (Night Voyager) - 蔡明希-不才/三体宇宙`
+ * - 前两行中带空格短横线的扩展署名：`伶` vs `散る散る満ちる (散落飘零) - 鹫尾伶菜`
+ */
 function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignature, index) {
   if (!title || !artist) return false;
   const headerRaw = removeBracketedInfo(rawText);
@@ -48,12 +75,6 @@ function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignatur
     return true;
   }
 
-  // 支持多位歌手顺序/署名差异，如：
-  // - 音频「镜予歌/陈亦洺/尚辰」 vs LRC「陈亦洺、尚辰、镜予歌 - 千秋迭梦」
-  // - 音频「Alan Walker/Iselin Solheim」 vs LRC「Alan Walker - Faded」
-  // - 音频「3LAU/Carly Paige」 vs LRC「3LAU、Carly Paige、Marc... - Touch」
-  // - 音频「不才、三体宇宙」 vs LRC「夜航星 (Night Voyager) - 蔡明希-不才/三体宇宙」
-  // - 音频「伶」 vs LRC「散る散る満ちる (散落飘零) - 鹫尾伶菜」（前两行精确歌名 + 空格短横线）
   const songArtists = splitArtistList(rawArtist);
   const segments = headerRaw
     .split(/\s*[-–—|/／]+\s*/)
@@ -65,10 +86,12 @@ function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignatur
     const otherRaw = [...segments.slice(0, i), ...segments.slice(i + 1)].join(' / ');
     if (!otherRaw) continue;
 
+    // 其余片段拆分后的歌手集合与音频元数据完全一致（忽略顺序）
     if (artistSignature && splitArtistSignature(otherRaw) === artistSignature) {
       return true;
     }
 
+    // 其余片段包含音频元数据中的所有歌手，或命中多歌手曲目的主唱（长度 >= 2）
     const otherTokens = new Set(splitArtistList(otherRaw, true));
     if (songArtists.length > 0 && songArtists.every((a) => otherTokens.has(a))) {
       return true;
@@ -77,6 +100,7 @@ function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignatur
       return true;
     }
 
+    // 前两行放宽规则：精确匹配较长歌名 + 两侧带空格的短横线 + 无句中标点的短署名包含首歌手
     if (
       index < 2 &&
       title.length >= 3 &&
@@ -93,15 +117,14 @@ function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignatur
 }
 
 /**
- * 去掉内嵌歌词常见的「歌名 - 歌手」头部。
+ * 剔除歌词开头常见的「歌名 - 歌手 / 专辑」头部行。
  *
- * 只扫描开头几行，并且要求整行基本只由歌名/歌手/专辑组成（或单独成行），
- * 避免把正文里恰好出现歌名或歌手名的歌词删掉。
- *
- * @param {Array<{text: string, translation?: string}>} lines
- * @param {{title?: string, artist?: string, album?: string}|null} song
- * @param {{title?: string, artist?: string, album?: string}|null} [lrcMetadata]
- * @param {{scanLines?: number}} [options]
+ * @template {{ text?: string, translation?: string }} T
+ * @param {readonly T[]} lines 已解析（通常已经过 `stripCreditLines`）的歌词行数组
+ * @param {{ title?: string, artist?: string, album?: string } | null} [song] 音轨元数据
+ * @param {{ title?: string, artist?: string, album?: string } | null} [lrcMetadata] LRC 标签元数据（如 `[ti:]`/`[ar:]`/`[al:]`）
+ * @param {{ scanLines?: number }} [options]
+ * @returns {T[]}
  */
 export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
   if (!Array.isArray(lines) || lines.length === 0 || (!song && !lrcMetadata)) return lines;
@@ -140,7 +163,7 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
   const limit = Math.min(lines.length, scanLines);
   const head = lines.slice(0, limit);
 
-  // 「歌名 + 歌手」「歌手 + 歌名」；有专辑时再允许三者按任意顺序拼接
+  // 预构建「歌名 + 歌手」「歌手 + 歌名」及（存在专辑时的）三元组全排列组合集合。
   const combined = new Set();
   const titleSet = new Set();
   const artistSet = new Set();
@@ -180,6 +203,9 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
 
   const headerTextOf = (line) =>
     compactInfo(removeBracketedInfo(line.text || line.translation || ''));
+
+  // 仅当扫描窗口内同时存在独立歌手行（或该行自带尾部分隔符）时，才把单独的歌名行视作头部，
+  // 防止把恰好与歌名相同的第一句歌词误删。
   const hasArtistLine =
     artistSet.size > 0 &&
     head.some((line) => {
@@ -199,7 +225,6 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
     const headerText = headerTextOf(line);
     if (!headerText) return true;
 
-    // 单独成行的歌手名；或紧挨着歌手行的歌名行（常见内嵌歌词头两行）
     if (
       artistSet.has(headerText) ||
       sources.some((s) => s.artistSignature && splitArtistSignature(rawText) === s.artistSignature)
@@ -210,8 +235,6 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
       return false;
     }
 
-    // 「歌名 - 歌手」「歌手 / 歌名」「歌名 - 歌手 - 专辑」等组合行；
-    // 括号里的英文名/专辑宣传语已在 headerTextOf 里去掉
     if (combined.has(headerText)) return false;
 
     for (const src of sources) {

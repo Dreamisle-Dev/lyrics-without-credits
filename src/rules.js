@@ -1,3 +1,11 @@
+/**
+ * 规则加载与合并模块。
+ *
+ * 从 `rules/*.json` 加载默认规则集并冻结为只读结构 `defaultRules`。
+ * 所有规则文件均采用纯 JSON 维护，支持通过 `resolveRules` 进行整体替换或增量追加，
+ * 不会修改默认规则对象。
+ */
+
 import labelsZh from '../rules/labels-zh.json' with { type: 'json' };
 import labelsJa from '../rules/labels-ja.json' with { type: 'json' };
 import labelsKo from '../rules/labels-ko.json' with { type: 'json' };
@@ -9,16 +17,23 @@ import exclusions from '../rules/exclusions.json' with { type: 'json' };
 import spaceCredits from '../rules/space-credits.json' with { type: 'json' };
 import specialPatterns from '../rules/special-patterns.json' with { type: 'json' };
 
+/** 将按分类组织的对象（`{ category: string[] }`）展平为一维词条数组。 */
 function flattenCategories(categories) {
   if (!categories || typeof categories !== 'object') return [];
   return Object.values(categories).flat();
 }
 
+/** 返回 `base` 与 `extra` 拼接后的新数组；未提供追加项时仅浅拷贝 `base`。 */
 function mergeList(base = [], extra = []) {
   if (!Array.isArray(extra) || extra.length === 0) return [...base];
   return [...base, ...extra];
 }
 
+/**
+ * 内置默认规则集（只读）。
+ *
+ * 词表中的简繁体中文均为显式条目，匹配阶段不做自动简繁转换。
+ */
 export const defaultRules = Object.freeze({
   cjkLabels: Object.freeze([
     ...flattenCategories(labelsZh.categories),
@@ -50,9 +65,14 @@ export const defaultRules = Object.freeze({
 });
 
 /**
- * 将自定义规则合并到基础规则上（返回新对象，不修改 defaultRules）。
- * - `rules`（若传入）整体替换对应字段；
- * - `extraRules`（若传入）追加到已有词表与正则列表。
+ * 基于 `defaultRules` 生成最终生效的规则集（纯函数，不修改入参及 `defaultRules`）。
+ *
+ * 合并顺序：
+ * 1. 若传入 `rules`，按字段覆盖 `defaultRules` 的对应部分（未提供的字段沿用默认值）；
+ * 2. 若传入 `extraRules`，在步骤 1 的结果上按数组追加词条或正则规则。
+ *
+ * @param {{ rules?: object | null, extraRules?: object | null }} [options]
+ * @returns {typeof defaultRules}
  */
 export function resolveRules({ rules = null, extraRules = null } = {}) {
   const base = rules
