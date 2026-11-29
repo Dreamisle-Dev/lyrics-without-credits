@@ -169,7 +169,11 @@
       "manufacturing company",
       "production company",
       "publishing company",
-      "management company"
+      "management company",
+      "p-line",
+      "c-line",
+      "p&c",
+      "p/c"
     ],
     "visualAndOther": [
       "translation",
