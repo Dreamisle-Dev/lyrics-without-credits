@@ -76,7 +76,8 @@ export function createStripCreditLines(isCreditLine, wrapConnectors = []) {
       prevWasCredit = false;
       prevWasEmptyColonCredit = false;
 
-      const hasTranslation = typeof line.translation === 'string' && line.translation.length > 0;
+      const hasTranslation =
+        typeof line.translation === 'string' && line.translation.trim().length > 0;
       const translationIsCredit = hasTranslation && isCreditLine(line.translation);
 
       // 4. 仅有译文且译文为制作信息时丢弃整行；有原文时仅剥离译文，不修改原对象。

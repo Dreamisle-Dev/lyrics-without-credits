@@ -52,11 +52,12 @@ export function createCreditsFilter(options = {}) {
 
 const defaultFilter = createCreditsFilter();
 
-export { defaultRules, stripSongHeader };
+export { defaultRules, resolveRules, stripSongHeader };
 export const { isCreditLine, explainCreditLine, stripCreditLines, stripLyrics } = defaultFilter;
 
 export default {
   defaultRules,
+  resolveRules,
   createCreditsFilter,
   isCreditLine,
   explainCreditLine,

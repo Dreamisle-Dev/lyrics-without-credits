@@ -73,3 +73,12 @@ test('clears credit translation without dropping original lyric and without muta
   assert.deepEqual(output, [{ time: 1000, text: 'Hello world', translation: undefined }]);
   assert.equal(originalLine.translation, 'QQ音乐享有本翻译作品的著作权');
 });
+
+test('drops lines with empty text and whitespace-only translation', () => {
+  const input = [
+    { time: 1000, text: '', translation: '   \t  ' },
+    { time: 2000, text: '   ', translation: '   ' },
+    { time: 3000, text: '', translation: '真实译文' },
+  ];
+  assert.deepEqual(stripCreditLines(input), [{ time: 3000, text: '', translation: '真实译文' }]);
+});

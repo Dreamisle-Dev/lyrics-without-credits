@@ -70,3 +70,30 @@ test('stripLyrics runs both credit stripping and header stripping together', () 
   });
   assert.deepEqual(out, [{ time: 1000, text: '点亮微弱的星光' }]);
 });
+
+test('preserves intra-word hyphens like Spider-Man when splitting title/artist header segments', () => {
+  const lines = [
+    { time: 0, text: 'Spider-Man - Artist A / Artist B' },
+    { time: 1000, text: 'Friendly neighborhood lyric' },
+  ];
+  const out = stripSongHeader(lines, { title: 'Spider-Man', artist: 'Artist A / Artist C' });
+  assert.deepEqual(out, [{ time: 1000, text: 'Friendly neighborhood lyric' }]);
+});
+
+test('guards non-array inputs and null/non-object items safely', () => {
+  assert.deepEqual(stripSongHeader(null, { title: 'Song', artist: 'Artist' }), []);
+  assert.deepEqual(stripSongHeader(undefined, { title: 'Song', artist: 'Artist' }), []);
+  assert.deepEqual(stripSongHeader('invalid', { title: 'Song', artist: 'Artist' }), []);
+
+  const withNulls = [
+    null,
+    { time: 0, text: 'Song - Artist' },
+    undefined,
+    { time: 1000, text: 'Real lyric' },
+  ];
+  assert.deepEqual(stripSongHeader(withNulls, { title: 'Song', artist: 'Artist' }), [
+    null,
+    undefined,
+    { time: 1000, text: 'Real lyric' },
+  ]);
+});

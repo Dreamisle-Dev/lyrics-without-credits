@@ -77,7 +77,7 @@ function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignatur
 
   const songArtists = splitArtistList(rawArtist);
   const segments = headerRaw
-    .split(/\s*[-–—|/／]+\s*/)
+    .split(/\s+-\s+|\s*[–—|/／]+\s*/)
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -127,7 +127,8 @@ function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignatur
  * @returns {T[]}
  */
 export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
-  if (!Array.isArray(lines) || lines.length === 0 || (!song && !lrcMetadata)) return lines;
+  if (!Array.isArray(lines)) return [];
+  if (lines.length === 0 || (!song && !lrcMetadata)) return lines;
 
   const scanLines =
     Number.isInteger(options?.scanLines) && options.scanLines > 0
@@ -135,7 +136,8 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
       : DEFAULT_HEADER_SCAN_LINES;
 
   const sources = [];
-  const metaList = [song, lrcMetadata].filter(Boolean);
+  const metaList = [song, lrcMetadata].filter((item) => item && typeof item === 'object');
+  if (metaList.length === 0) return lines;
   for (const primary of metaList) {
     const rawTitle = primary.title || lrcMetadata?.title || song?.title || '';
     const rawArtist = primary.artist || lrcMetadata?.artist || song?.artist || '';
@@ -201,16 +203,23 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
     }
   }
 
-  const headerTextOf = (line) =>
-    compactInfo(removeBracketedInfo(line.text || line.translation || ''));
+  const rawTextOf = (line) => {
+    if (!line || typeof line !== 'object') return '';
+    if (typeof line.text === 'string' && line.text) return line.text;
+    if (typeof line.translation === 'string' && line.translation) return line.translation;
+    return '';
+  };
+
+  const headerTextOf = (line) => compactInfo(removeBracketedInfo(rawTextOf(line)));
 
   // 仅当扫描窗口内同时存在独立歌手行（或该行自带尾部分隔符）时，才把单独的歌名行视作头部，
   // 防止把恰好与歌名相同的第一句歌词误删。
   const hasArtistLine =
     artistSet.size > 0 &&
     head.some((line) => {
+      const raw = rawTextOf(line);
+      if (!raw) return false;
       const h = headerTextOf(line);
-      const raw = line.text || line.translation || '';
       return (
         artistSet.has(h) ||
         sources.some((s) => s.artistSignature && splitArtistSignature(raw) === s.artistSignature)
@@ -219,8 +228,9 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
 
   return lines.filter((line, index) => {
     if (index >= limit) return true;
+    if (!line || typeof line !== 'object') return true;
 
-    const rawText = line.text || line.translation || '';
+    const rawText = rawTextOf(line);
     if (!rawText) return true;
     const headerText = headerTextOf(line);
     if (!headerText) return true;

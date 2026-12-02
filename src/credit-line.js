@@ -84,22 +84,27 @@ export function uniqueLongestFirst(labels) {
  */
 function unwrapBrackets(text) {
   let cur = text.trim();
-  while (cur.length >= 2 && OPEN_BRACKETS.has(cur[0]) && CLOSE_BRACKETS.has(cur[cur.length - 1])) {
-    let depth = 0;
+  while (cur.length >= 2 && BRACKET_PAIRS.get(cur[0]) === cur[cur.length - 1]) {
+    const stack = [];
     let closesAtEndOnly = true;
     for (let i = 0; i < cur.length; i++) {
       const ch = cur[i];
-      if (OPEN_BRACKETS.has(ch)) {
-        depth++;
+      const expectedClose = BRACKET_PAIRS.get(ch);
+      if (expectedClose) {
+        stack.push(expectedClose);
       } else if (CLOSE_BRACKETS.has(ch)) {
-        depth--;
-        if (depth < 0 || (depth === 0 && i < cur.length - 1)) {
+        if (stack.length === 0 || stack[stack.length - 1] !== ch) {
+          closesAtEndOnly = false;
+          break;
+        }
+        stack.pop();
+        if (stack.length === 0 && i < cur.length - 1) {
           closesAtEndOnly = false;
           break;
         }
       }
     }
-    if (!closesAtEndOnly || depth !== 0) break;
+    if (!closesAtEndOnly || stack.length !== 0) break;
     cur = cur.slice(1, -1).trim();
   }
   return cur;
@@ -180,12 +185,16 @@ export function compileCreditMatcher(rules) {
     : NEVER_MATCH_RE;
 
   // 整句级正则：由 special-patterns.json 静态规则与 platforms.json 动态生成的 4 条平台声明规则组成。
+  // 编译时剥离 g/y 标志，避免 .test() 因有状态 lastIndex 产生交替漏判。
   const SPECIAL_RULES = (rules.specialPatterns || []).map((entry) => ({
     id: entry.id || 'custom-pattern',
     re:
       entry instanceof RegExp
-        ? entry
-        : new RegExp(entry.pattern, typeof entry.flags === 'string' ? entry.flags : ''),
+        ? new RegExp(entry.source, entry.flags.replace(/[gy]/g, ''))
+        : new RegExp(
+            entry.pattern,
+            typeof entry.flags === 'string' ? entry.flags.replace(/[gy]/g, '') : ''
+          ),
   }));
 
   if (platformPattern) {
@@ -389,6 +398,7 @@ export function compileCreditMatcher(rules) {
   function matchBracketedLabelLine(candidate) {
     const match = candidate.match(LEADING_BRACKET_LABEL_RE);
     if (!match) return false;
+    if (BRACKET_PAIRS.get(match[1]) !== match[3]) return false;
     const tag = match[2].trim();
     if (!tag || BRACKET_TAG_CUE_EXCLUDED.has(tag.toLowerCase())) return false;
     const synthetic = `${tag}: ${match[4]}`;

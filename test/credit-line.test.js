@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import creditLinesFixture from './fixtures/credit-lines.json' with { type: 'json' };
 import realLyricsFixture from './fixtures/real-lyrics.json' with { type: 'json' };
-import { createCreditsFilter, explainCreditLine, isCreditLine } from '../src/index.js';
+import defaultExport, {
+  createCreditsFilter,
+  explainCreditLine,
+  isCreditLine,
+  resolveRules,
+} from '../src/index.js';
 
 test('all positive fixture lines are detected as credits', () => {
   for (const line of creditLinesFixture.cases) {
@@ -52,4 +57,42 @@ test('createCreditsFilter supports extraRules without mutating defaultRules', ()
   assert.equal(custom.isCreditLine(customLine), true);
   assert.equal(custom.explainCreditLine(customLine).rule, 'label-chain');
   assert.equal(isCreditLine(customLine), false);
+});
+
+test('re-exports resolveRules on both named and default exports', () => {
+  assert.equal(typeof resolveRules, 'function');
+  assert.equal(defaultExport.resolveRules, resolveRules);
+  const merged = resolveRules({ extraRules: { cjkLabels: ['自定义职员'] } });
+  assert.ok(merged.cjkLabels.includes('自定义职员'));
+});
+
+test('strips g/y flags from custom specialPatterns so repeated .test() calls stay stateless', () => {
+  const custom = createCreditsFilter({
+    extraRules: {
+      specialPatterns: [
+        /sponsor:\s*acme/gi,
+        { id: 'sticky-tag', pattern: '^powered by acme', flags: 'iy' },
+      ],
+    },
+  });
+
+  for (let i = 0; i < 4; i++) {
+    assert.equal(custom.isCreditLine('Sponsor: Acme Corp'), true);
+    assert.equal(custom.isCreditLine('Powered by Acme'), true);
+  }
+});
+
+test('requires matching opening/closing bracket pairs when unwrapping or matching bracketed labels', () => {
+  assert.equal(explainCreditLine('(作词)').candidate, '作词');
+  assert.equal(explainCreditLine('(作词)').rule, 'label-chain');
+  assert.equal(isCreditLine('(作词】'), false);
+  assert.equal(isCreditLine('（作词)'), false);
+
+  assert.equal(explainCreditLine('(Lyrics by John)').candidate, 'Lyrics by John');
+  assert.equal(isCreditLine('(Lyrics by John】'), false);
+  assert.equal(isCreditLine('（Lyrics by John)'), false);
+
+  assert.equal(isCreditLine('【制作人】张三'), true);
+  assert.equal(isCreditLine('(制作人】张三'), false);
+  assert.equal(isCreditLine('（制作人)张三'), false);
 });

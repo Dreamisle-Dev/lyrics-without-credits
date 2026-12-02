@@ -120,6 +120,7 @@ export declare function stripLyrics<T extends LyricLine>(
 
 declare const lyricsWithoutCredits: {
   defaultRules: typeof defaultRules;
+  resolveRules: typeof resolveRules;
   createCreditsFilter: typeof createCreditsFilter;
   isCreditLine: typeof isCreditLine;
   explainCreditLine: typeof explainCreditLine;
