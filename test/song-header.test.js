@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stripLyrics, stripSongHeader } from '../src/index.js';
+import { stripLyrics, stripSongHeader } from '../dist/index.js';
 
 test('strips standard title - artist and bracketed promo headers', () => {
   const lines = [

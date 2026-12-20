@@ -10,6 +10,14 @@
 
 import { uniqueLongestFirst } from './credit-line.js';
 
+export interface LyricLine {
+  text: string;
+  translation?: string;
+  time?: number;
+  isStatic?: boolean;
+  [key: string]: unknown;
+}
+
 /** 匹配至少 3 项、由 `/` 或 `、` 分隔的短人名/机构名列表（不含句末标点与空白）。 */
 const SLASH_NAME_LIST_RE =
   /^(?:[^\s/、，,。！？!?]{1,14}\s*[/、]\s*){2,}[^\s/、，,。！？!?]{1,14}$/;
@@ -17,12 +25,11 @@ const NEVER_MATCH_RE = /$^/;
 
 /**
  * 构建绑定到指定 `isCreditLine` 与折行连接词表的 `stripCreditLines` 函数。
- *
- * @param {(text: string) => boolean} isCreditLine
- * @param {readonly string[]} [wrapConnectors]
- * @returns {<T extends { text?: string, translation?: string }>(lines: readonly T[]) => T[]}
  */
-export function createStripCreditLines(isCreditLine, wrapConnectors = []) {
+export function createStripCreditLines(
+  isCreditLine: (text: string) => boolean,
+  wrapConnectors: readonly string[] = []
+): <T extends LyricLine>(lines: readonly T[]) => T[] {
   const connectorPattern = uniqueLongestFirst(wrapConnectors);
   const WRAP_CONNECTOR_RE = connectorPattern
     ? new RegExp(`^(?:${connectorPattern})$`)
@@ -32,10 +39,10 @@ export function createStripCreditLines(isCreditLine, wrapConnectors = []) {
    * 过滤歌词行数组中的制作信息及其关联续行。
    * 输入行对象上的附加字段（如 `time`、`words`、`isStatic`）会被原样保留。
    */
-  return function stripCreditLines(lines) {
+  return function stripCreditLines<T extends LyricLine>(lines: readonly T[]): T[] {
     if (!Array.isArray(lines) || lines.length === 0) return [];
 
-    const cleaned = [];
+    const cleaned: T[] = [];
     let prevWasCredit = false;
     let prevWasEmptyColonCredit = false;
 
@@ -76,15 +83,15 @@ export function createStripCreditLines(isCreditLine, wrapConnectors = []) {
       prevWasCredit = false;
       prevWasEmptyColonCredit = false;
 
-      const hasTranslation =
-        typeof line.translation === 'string' && line.translation.trim().length > 0;
-      const translationIsCredit = hasTranslation && isCreditLine(line.translation);
+      const translation = typeof line.translation === 'string' ? line.translation : '';
+      const hasTranslation = translation.trim().length > 0;
+      const translationIsCredit = hasTranslation && isCreditLine(translation);
 
       // 4. 仅有译文且译文为制作信息时丢弃整行；有原文时仅剥离译文，不修改原对象。
       if (!text && translationIsCredit) continue;
 
       if (translationIsCredit) {
-        cleaned.push({ ...line, translation: undefined });
+        cleaned.push({ ...line, translation: undefined } as T);
         continue;
       }
 

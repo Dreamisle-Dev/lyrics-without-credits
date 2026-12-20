@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stripCreditLines } from '../src/index.js';
+import { stripCreditLines } from '../dist/index.js';
 
 test('strips standalone credit lines and preserves real lyrics with metadata fields', () => {
   const input = [

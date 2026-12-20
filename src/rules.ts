@@ -17,14 +17,66 @@ import exclusions from '../rules/exclusions.json' with { type: 'json' };
 import spaceCredits from '../rules/space-credits.json' with { type: 'json' };
 import specialPatterns from '../rules/special-patterns.json' with { type: 'json' };
 
+export interface SpecialPatternRule {
+  id: string;
+  description?: string;
+  pattern: string;
+  flags?: string;
+  examples?: string[];
+}
+
+export interface CreditRules {
+  cjkLabels: readonly string[];
+  enLabels: readonly string[];
+  zhSuffixes: readonly string[];
+  enSuffixes: readonly string[];
+  platforms: {
+    names: readonly string[];
+    noticeKeywords: readonly string[];
+    reverseNoticeKeywords: readonly string[];
+  };
+  exclusions: {
+    emptyColonCue: readonly string[];
+    cnAltDelim: readonly string[];
+    enPipeEq: readonly string[];
+    bracketTagCue: readonly string[];
+  };
+  spaceCredits: {
+    cnSpaceLabels: readonly string[];
+    cnOrdinalInstruments: readonly string[];
+    enPlayedInstruments: readonly string[];
+    emptyColonOrgSuffixes: readonly string[];
+    wrapConnectors: readonly string[];
+  };
+  specialPatterns: readonly (SpecialPatternRule | RegExp)[];
+}
+
+export type PartialCreditRules = {
+  cjkLabels?: readonly string[];
+  enLabels?: readonly string[];
+  zhSuffixes?: readonly string[];
+  enSuffixes?: readonly string[];
+  platforms?: Partial<CreditRules['platforms']>;
+  exclusions?: Partial<CreditRules['exclusions']>;
+  spaceCredits?: Partial<CreditRules['spaceCredits']>;
+  specialPatterns?: readonly (SpecialPatternRule | RegExp)[];
+};
+
+export interface CreateCreditsFilterOptions {
+  /** Replace some or all sections of the default rule set. */
+  rules?: PartialCreditRules;
+  /** Append extra labels, suffixes, platforms, exclusions, or regexes onto the base rules. */
+  extraRules?: PartialCreditRules;
+}
+
 /** 将按分类组织的对象（`{ category: string[] }`）展平为一维词条数组。 */
-function flattenCategories(categories) {
+function flattenCategories(categories: Record<string, readonly string[]> | null | undefined): string[] {
   if (!categories || typeof categories !== 'object') return [];
   return Object.values(categories).flat();
 }
 
 /** 返回 `base` 与 `extra` 拼接后的新数组；未提供追加项时仅浅拷贝 `base`。 */
-function mergeList(base = [], extra = []) {
+function mergeList<T>(base: readonly T[] = [], extra: readonly T[] = []): T[] {
   if (!Array.isArray(extra) || extra.length === 0) return [...base];
   return [...base, ...extra];
 }
@@ -34,7 +86,7 @@ function mergeList(base = [], extra = []) {
  *
  * 词表中的简繁体中文均为显式条目，匹配阶段不做自动简繁转换。
  */
-export const defaultRules = Object.freeze({
+export const defaultRules: CreditRules = Object.freeze({
   cjkLabels: Object.freeze([
     ...flattenCategories(labelsZh.categories),
     ...labelsJa.labels,
@@ -70,12 +122,10 @@ export const defaultRules = Object.freeze({
  * 合并顺序：
  * 1. 若传入 `rules`，按字段覆盖 `defaultRules` 的对应部分（未提供的字段沿用默认值）；
  * 2. 若传入 `extraRules`，在步骤 1 的结果上按数组追加词条或正则规则。
- *
- * @param {{ rules?: object | null, extraRules?: object | null }} [options]
- * @returns {typeof defaultRules}
  */
-export function resolveRules({ rules = null, extraRules = null } = {}) {
-  const base = rules
+export function resolveRules(options: CreateCreditsFilterOptions = {}): CreditRules {
+  const { rules = null, extraRules = null } = options || {};
+  const base: CreditRules = rules
     ? {
         cjkLabels: rules.cjkLabels ?? defaultRules.cjkLabels,
         enLabels: rules.enLabels ?? defaultRules.enLabels,

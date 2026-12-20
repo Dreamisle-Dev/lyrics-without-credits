@@ -9,6 +9,19 @@
  *    防止恶意或异常超长输入引发正则回溯（ReDoS）。
  */
 
+import type { CreditRules } from './rules.js';
+
+export interface ExplainResult {
+  matched: boolean;
+  rule: string | null;
+  candidate: string | null;
+}
+
+export interface CreditMatcher {
+  isCreditLine(text: string): boolean;
+  explainCreditLine(text: string): ExplainResult;
+}
+
 /** 单行最大扫描字符数；超出部分截断，避免异常超长行放大正则开销。 */
 const MAX_CREDIT_SCAN_LENGTH = 2000;
 
@@ -42,7 +55,7 @@ const CN_SHORT_COMPOUND_RE =
 /** 行首装饰性项目符号前缀（如 `※`、`★`、`•`），用于生成去前缀候选文本。 */
 const LEADING_BULLET_RE = /^[※★☆•·●○◆◇■□▲△▶►]+\s*/;
 
-const BRACKET_PAIRS = new Map([
+const BRACKET_PAIRS = new Map<string, string>([
   ['（', '）'],
   ['(', ')'],
   ['【', '】'],
@@ -51,8 +64,7 @@ const BRACKET_PAIRS = new Map([
   ['「', '」'],
   ['『', '』'],
 ]);
-const OPEN_BRACKETS = new Set(BRACKET_PAIRS.keys());
-const CLOSE_BRACKETS = new Set(BRACKET_PAIRS.values());
+const CLOSE_BRACKETS = new Set<string>(BRACKET_PAIRS.values());
 
 /** 行首括号包裹的标签结构，如 `【制作人】张三`、`「发行商」华纳唱片`、`[Producer] John Doe`。 */
 const LEADING_BRACKET_LABEL_RE =
@@ -62,16 +74,13 @@ const LEADING_BRACKET_LABEL_RE =
 const NEVER_MATCH_RE = /$^/;
 
 /** 转义正则元字符，供动态拼接字面量词表使用。 */
-export const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * 去重并按长度降序拼接正则分支。
  * 长度降序可确保较长复合词（如 `音乐制作人`）优先于短前缀（如 `音乐`、`制作`）被匹配。
- *
- * @param {readonly string[]} labels
- * @returns {string}
  */
-export function uniqueLongestFirst(labels) {
+export function uniqueLongestFirst(labels?: readonly string[]): string {
   return [...new Set((labels || []).filter((item) => typeof item === 'string' && item.length > 0))]
     .sort((a, b) => b.length - a.length)
     .map(escapeRegExp)
@@ -82,10 +91,10 @@ export function uniqueLongestFirst(labels) {
  * 剥离包裹整行最外层的成对括号，用于识别 `(作词：张三)`、`『作曲：李四』` 等写法。
  * 仅当开括号在字符串最末尾闭合时才解包，避免破坏 `(A) ... (B)` 这类多段结构。
  */
-function unwrapBrackets(text) {
+function unwrapBrackets(text: string): string {
   let cur = text.trim();
   while (cur.length >= 2 && BRACKET_PAIRS.get(cur[0]) === cur[cur.length - 1]) {
-    const stack = [];
+    const stack: string[] = [];
     let closesAtEndOnly = true;
     for (let i = 0; i < cur.length; i++) {
       const ch = cur[i];
@@ -110,20 +119,14 @@ function unwrapBrackets(text) {
   return cur;
 }
 
-function toLowerSet(items) {
+function toLowerSet(items?: readonly string[]): Set<string> {
   return new Set((items || []).map((item) => String(item).toLowerCase()));
 }
 
 /**
  * 将规则集预编译为可复用的单行识别器。
- *
- * @param {object} rules 由 `resolveRules` 或 `defaultRules` 提供的规则对象
- * @returns {{
- *   isCreditLine: (text: string) => boolean,
- *   explainCreditLine: (text: string) => { matched: boolean, rule: string | null, candidate: string | null }
- * }}
  */
-export function compileCreditMatcher(rules) {
+export function compileCreditMatcher(rules: CreditRules): CreditMatcher {
   const cnPattern = uniqueLongestFirst(rules.cjkLabels);
   const enPattern = uniqueLongestFirst(rules.enLabels);
   const cnSuffixPattern = uniqueLongestFirst(rules.zhSuffixes);
@@ -186,16 +189,18 @@ export function compileCreditMatcher(rules) {
 
   // 整句级正则：由 special-patterns.json 静态规则与 platforms.json 动态生成的 4 条平台声明规则组成。
   // 编译时剥离 g/y 标志，避免 .test() 因有状态 lastIndex 产生交替漏判。
-  const SPECIAL_RULES = (rules.specialPatterns || []).map((entry) => ({
-    id: entry.id || 'custom-pattern',
-    re:
-      entry instanceof RegExp
-        ? new RegExp(entry.source, entry.flags.replace(/[gy]/g, ''))
-        : new RegExp(
-            entry.pattern,
-            typeof entry.flags === 'string' ? entry.flags.replace(/[gy]/g, '') : ''
-          ),
-  }));
+  const SPECIAL_RULES: Array<{ id: string; re: RegExp }> = (rules.specialPatterns || []).map(
+    (entry) => ({
+      id: ('id' in entry && typeof entry.id === 'string' && entry.id) || 'custom-pattern',
+      re:
+        entry instanceof RegExp
+          ? new RegExp(entry.source, entry.flags.replace(/[gy]/g, ''))
+          : new RegExp(
+              entry.pattern,
+              typeof entry.flags === 'string' ? entry.flags.replace(/[gy]/g, '') : ''
+            ),
+    })
+  );
 
   if (platformPattern) {
     if (noticeKwPattern) {
@@ -237,7 +242,7 @@ export function compileCreditMatcher(rules) {
    * 逐段推进匹配英文标签链，直到遇到指定的结束模式 `tailRe`（如 `:`、`-` 或 `by`）。
    * 例如 `Produced, Arranged and Mixed by ...`、`Executive Producer: ...`。
    */
-  function matchEnLabelChain(candidate, tailRe) {
+  function matchEnLabelChain(candidate: string, tailRe: RegExp): boolean {
     const first = candidate.match(EN_ONE_LABEL_RE);
     if (!first) return false;
     let rest = candidate.slice(first[0].length);
@@ -259,19 +264,19 @@ export function compileCreditMatcher(rules) {
    * 支持 `作词/作曲：张三`、`制作人（Music Producer）：张三`、`Publisher / 发行商：XXX`、
    * `制作人-张三` 等格式，并对空冒号分段提示与易歧义非冒号分隔符执行排除检查。
    */
-  function matchLabelChain(candidate) {
+  function matchLabelChain(candidate: string): boolean {
     let rest = candidate;
     let tokenCount = 0;
     let hasCn = false;
     let hasEn = false;
     let lastTokenLower = '';
-    let lastKind = '';
+    let lastKind: '' | 'cn' | 'en' = '';
     let usedBareWs = false;
     let hasTrailingParen = false;
 
     while (rest.length > 0) {
-      let tok = null;
-      let kind = '';
+      let tok: string | null = null;
+      let kind: '' | 'cn' | 'en' = '';
 
       // 同时尝试 CJK 与英文前缀匹配，取匹配更长者，避免混合写法下的前缀截断。
       const cnMatch = rest.match(CN_ONE_LABEL_RE);
@@ -364,11 +369,11 @@ export function compileCreditMatcher(rules) {
     return false;
   }
 
-  function isEnLabelLine(candidate) {
+  function isEnLabelLine(candidate: string): boolean {
     return matchEnLabelChain(candidate, EN_LABEL_END_RE);
   }
 
-  function isEnByLine(candidate) {
+  function isEnByLine(candidate: string): boolean {
     return matchEnLabelChain(candidate, EN_BY_END_RE);
   }
 
@@ -376,7 +381,7 @@ export function compileCreditMatcher(rules) {
    * 匹配无 `by` 的英文录音/制作地点行（如 `Recorded at ...`、`Vocals Recorded at ...`）。
    * 允许前缀串联已知英文标签。
    */
-  function isEnAtLine(candidate) {
+  function isEnAtLine(candidate: string): boolean {
     let rest = candidate;
     while (rest.length > 0) {
       if (EN_AT_END_RE.test(rest)) return true;
@@ -395,7 +400,7 @@ export function compileCreditMatcher(rules) {
    * 排除 `【合唱】`、`（旁白）`、`[Chorus]`、`(Guitar)` 等常见演唱/配器提示；
    * 其余标签改写为 `<tag>: <value>` 复用主标签规则判定。
    */
-  function matchBracketedLabelLine(candidate) {
+  function matchBracketedLabelLine(candidate: string): boolean {
     const match = candidate.match(LEADING_BRACKET_LABEL_RE);
     if (!match) return false;
     if (BRACKET_PAIRS.get(match[1]) !== match[3]) return false;
@@ -414,7 +419,7 @@ export function compileCreditMatcher(rules) {
    * 通过剥离尾部括号、斜杠英文翻译、紧贴英文译名、尾缀字母编号和 `(s)` 生成前缀变体，
    * 仅检查变体末尾是否命中制作/版权后缀词表。
    */
-  function hasCreditSuffix(candidate) {
+  function hasCreditSuffix(candidate: string): boolean {
     const match = candidate.match(/^([^：:\r\n]{1,80})[：:](?:\s*(\S.*))?$/);
     if (!match) return false;
 
@@ -426,7 +431,7 @@ export function compileCreditMatcher(rules) {
       return COMPANY_OR_TEAM_EMPTY_TAIL_RE.test(raw);
     }
 
-    const variants = new Set([raw]);
+    const variants = new Set<string>([raw]);
     const noParen = raw.replace(/\s*[（(【\[][^（）()【】\[\]\r\n]*[）)】\]]\s*$/, '').trim();
     if (noParen) variants.add(noParen);
 
@@ -463,7 +468,7 @@ export function compileCreditMatcher(rules) {
   /**
    * 清洗不可见字符并生成去重后的候选文本列表（原文、去外层成对括号、去行首符号、去平台角标）。
    */
-  function buildCandidates(text) {
+  function buildCandidates(text: string): string[] | null {
     if (typeof text !== 'string') return null;
 
     // 将 NBSP 规整为普通空格，清除 BOM 与常见零宽控制符，去掉部分 LRC 行首的 `//` 占位前缀。
@@ -478,9 +483,9 @@ export function compileCreditMatcher(rules) {
     const trimmed =
       cleaned.length > MAX_CREDIT_SCAN_LENGTH ? cleaned.slice(0, MAX_CREDIT_SCAN_LENGTH) : cleaned;
 
-    const candidates = [];
-    const seen = new Set();
-    const pushCandidate = (value) => {
+    const candidates: string[] = [];
+    const seen = new Set<string>();
+    const pushCandidate = (value: string): void => {
       const v = value.trim();
       if (v && !seen.has(v)) {
         seen.add(v);
@@ -503,7 +508,7 @@ export function compileCreditMatcher(rules) {
   }
 
   /** 按优先级依次检验单条候选文本，命中时返回规则标识，否则返回 `null`。 */
-  function matchCandidateRule(candidate) {
+  function matchCandidateRule(candidate: string): string | null {
     for (const item of SPECIAL_RULES) {
       if (item.re.test(candidate)) return `special:${item.id}`;
     }
@@ -522,11 +527,8 @@ export function compileCreditMatcher(rules) {
 
   /**
    * 诊断单行文本是否命中制作信息规则，并返回命中的规则标识与对应候选文本。
-   *
-   * @param {string} text
-   * @returns {{ matched: boolean, rule: string | null, candidate: string | null }}
    */
-  function explainCreditLine(text) {
+  function explainCreditLine(text: string): ExplainResult {
     const candidates = buildCandidates(text);
     if (!candidates) return { matched: false, rule: null, candidate: null };
 
@@ -541,11 +543,8 @@ export function compileCreditMatcher(rules) {
 
   /**
    * 判断单行文本是否为制作信息、版权声明、赞助信息或平台公告等非歌词内容。
-   *
-   * @param {string} text
-   * @returns {boolean}
    */
-  function isCreditLine(text) {
+  function isCreditLine(text: string): boolean {
     const candidates = buildCandidates(text);
     if (!candidates) return false;
 

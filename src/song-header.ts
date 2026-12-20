@@ -8,13 +8,37 @@
  * 3. 比较前剥离成对括号内容与标点空白，以兼容带英文别名、合作歌手乱序或推广语的常见头部写法。
  */
 
+import type { LyricLine } from './strip-lines.js';
+
+export interface SongMetadata {
+  title?: string;
+  artist?: string;
+  album?: string;
+}
+
+export interface StripSongHeaderOptions {
+  /** Maximum number of leading lines to scan for song/artist headers (default: 5). */
+  scanLines?: number;
+}
+
+interface HeaderSource {
+  rawTitle: string;
+  rawArtist: string;
+  title: string;
+  titleVariants: string[];
+  artist: string;
+  artistVariants: string[];
+  artistSignature: string;
+  album: string;
+}
+
 const DEFAULT_HEADER_SCAN_LINES = 5;
 
 /**
  * 归一化文本用于头部等价比对（转小写并移除空白与常见分隔标点）。
  * 仅用于内部匹配，不影响输出展示。
  */
-function compactInfo(text) {
+function compactInfo(text: string): string {
   if (typeof text !== 'string') return '';
   return text.toLowerCase().replace(/[\s\-–—/|·:：,，.。!！?？'‘’"“”()（）《》【】\[\]&+、]/g, '');
 }
@@ -23,7 +47,7 @@ function compactInfo(text) {
  * 移除文本中所有成对括号（支持嵌套）内的附加说明，
  * 如 `破茧 - 张韶涵 (Angela Zhang)`、`命运火焰 (《永劫无间》推广曲) - 詹雯婷`。
  */
-function removeBracketedInfo(text) {
+function removeBracketedInfo(text: string): string {
   let depth = 0;
   let out = '';
   for (const ch of text) {
@@ -44,7 +68,7 @@ function removeBracketedInfo(text) {
  * 按常见多歌手分隔符拆分歌手列表并归一化。
  * `splitDash` 为 true 时额外按连字符切分（用于兼容 `蔡明希-不才/三体宇宙` 这类合并署名）。
  */
-function splitArtistList(raw, splitDash = false) {
+function splitArtistList(raw: string, splitDash = false): string[] {
   if (typeof raw !== 'string') return [];
   const cleaned = removeBracketedInfo(raw);
   const sep = splitDash ? /[/／、,，&＆+\-–—]+/ : /[/／、,，&＆+]+|\s+[-–—]\s+/;
@@ -52,7 +76,7 @@ function splitArtistList(raw, splitDash = false) {
 }
 
 /** 生成与歌手顺序无关的签名，用于匹配顺序不同的多人合作署名。 */
-function splitArtistSignature(raw) {
+function splitArtistSignature(raw: string): string {
   const parts = splitArtistList(raw).sort();
   return parts.join('\u0000');
 }
@@ -65,7 +89,14 @@ function splitArtistSignature(raw) {
  * - 艺名与本名并列：`不才、三体宇宙` vs `夜航星 (Night Voyager) - 蔡明希-不才/三体宇宙`
  * - 前两行中带空格短横线的扩展署名：`伶` vs `散る散る満ちる (散落飘零) - 鹫尾伶菜`
  */
-function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignature, index) {
+function matchesArtistAndTitle(
+  rawText: string,
+  title: string,
+  rawArtist: string,
+  artist: string,
+  artistSignature: string,
+  index: number
+): boolean {
   if (!title || !artist) return false;
   const headerRaw = removeBracketedInfo(rawText);
   const headerCompact = compactInfo(headerRaw);
@@ -118,26 +149,28 @@ function matchesArtistAndTitle(rawText, title, rawArtist, artist, artistSignatur
 
 /**
  * 剔除歌词开头常见的「歌名 - 歌手 / 专辑」头部行。
- *
- * @template {{ text?: string, translation?: string }} T
- * @param {readonly T[]} lines 已解析（通常已经过 `stripCreditLines`）的歌词行数组
- * @param {{ title?: string, artist?: string, album?: string } | null} [song] 音轨元数据
- * @param {{ title?: string, artist?: string, album?: string } | null} [lrcMetadata] LRC 标签元数据（如 `[ti:]`/`[ar:]`/`[al:]`）
- * @param {{ scanLines?: number }} [options]
- * @returns {T[]}
  */
-export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
+export function stripSongHeader<T extends LyricLine>(
+  lines: readonly T[],
+  song?: SongMetadata | null,
+  lrcMetadata: SongMetadata | null = null,
+  options: StripSongHeaderOptions = {}
+): T[] {
   if (!Array.isArray(lines)) return [];
-  if (lines.length === 0 || (!song && !lrcMetadata)) return lines;
+  if (lines.length === 0 || (!song && !lrcMetadata)) return lines.slice();
 
   const scanLines =
-    Number.isInteger(options?.scanLines) && options.scanLines > 0
+    typeof options?.scanLines === 'number' &&
+    Number.isInteger(options.scanLines) &&
+    options.scanLines > 0
       ? options.scanLines
       : DEFAULT_HEADER_SCAN_LINES;
 
-  const sources = [];
-  const metaList = [song, lrcMetadata].filter((item) => item && typeof item === 'object');
-  if (metaList.length === 0) return lines;
+  const sources: HeaderSource[] = [];
+  const metaList = [song, lrcMetadata].filter(
+    (item): item is SongMetadata => Boolean(item) && typeof item === 'object'
+  );
+  if (metaList.length === 0) return lines.slice();
   for (const primary of metaList) {
     const rawTitle = primary.title || lrcMetadata?.title || song?.title || '';
     const rawArtist = primary.artist || lrcMetadata?.artist || song?.artist || '';
@@ -160,15 +193,15 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
       });
     }
   }
-  if (sources.length === 0) return lines;
+  if (sources.length === 0) return lines.slice();
 
   const limit = Math.min(lines.length, scanLines);
   const head = lines.slice(0, limit);
 
   // 预构建「歌名 + 歌手」「歌手 + 歌名」及（存在专辑时的）三元组全排列组合集合。
-  const combined = new Set();
-  const titleSet = new Set();
-  const artistSet = new Set();
+  const combined = new Set<string>();
+  const titleSet = new Set<string>();
+  const artistSet = new Set<string>();
 
   for (const src of sources) {
     for (const t of src.titleVariants) titleSet.add(t);
@@ -180,7 +213,7 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
           combined.add(t + a);
           combined.add(a + t);
           if (src.album) {
-            const permute = (items) =>
+            const permute = (items: string[]): string[][] =>
               items.length <= 1
                 ? [items]
                 : items.flatMap((item, i) =>
@@ -203,14 +236,14 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
     }
   }
 
-  const rawTextOf = (line) => {
+  const rawTextOf = (line: T): string => {
     if (!line || typeof line !== 'object') return '';
     if (typeof line.text === 'string' && line.text) return line.text;
     if (typeof line.translation === 'string' && line.translation) return line.translation;
     return '';
   };
 
-  const headerTextOf = (line) => compactInfo(removeBracketedInfo(rawTextOf(line)));
+  const headerTextOf = (line: T): string => compactInfo(removeBracketedInfo(rawTextOf(line)));
 
   // 仅当扫描窗口内同时存在独立歌手行（或该行自带尾部分隔符）时，才把单独的歌名行视作头部，
   // 防止把恰好与歌名相同的第一句歌词误删。
@@ -222,7 +255,7 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
       const h = headerTextOf(line);
       return (
         artistSet.has(h) ||
-        sources.some((s) => s.artistSignature && splitArtistSignature(raw) === s.artistSignature)
+        sources.some((s) => Boolean(s.artistSignature) && splitArtistSignature(raw) === s.artistSignature)
       );
     });
 
@@ -237,7 +270,7 @@ export function stripSongHeader(lines, song, lrcMetadata = null, options = {}) {
 
     if (
       artistSet.has(headerText) ||
-      sources.some((s) => s.artistSignature && splitArtistSignature(rawText) === s.artistSignature)
+      sources.some((s) => Boolean(s.artistSignature) && splitArtistSignature(rawText) === s.artistSignature)
     ) {
       return false;
     }

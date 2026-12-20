@@ -10,27 +10,31 @@
   },
   "exports": {
     ".": {
-      "types": "./types/index.d.ts",
-      "import": "./src/index.js"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     },
     "./rules": {
-      "types": "./types/index.d.ts",
-      "import": "./src/rules.js"
+      "types": "./dist/rules.d.ts",
+      "import": "./dist/rules.js"
     },
     "./rules/*": "./rules/*.json"
   },
-  "types": "./types/index.d.ts",
+  "types": "./dist/index.d.ts",
   "files": [
-    "src",
+    "dist",
     "rules",
-    "types",
     "README.md",
     "README.en.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "validate:rules": "node --test test/rules-integrity.test.js"
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.js",
+    "validate:rules": "npm run build && node --test test/rules-integrity.test.js"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   },
   "keywords": [
     "lyrics",

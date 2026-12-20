@@ -7,7 +7,7 @@ import defaultExport, {
   explainCreditLine,
   isCreditLine,
   resolveRules,
-} from '../src/index.js';
+} from '../dist/index.js';
 
 test('all positive fixture lines are detected as credits', () => {
   for (const line of creditLinesFixture.cases) {
